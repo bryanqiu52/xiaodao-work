@@ -8,7 +8,8 @@
 
 import { STATUS_LABELS } from './constants'
 import { normalizeDomain, normalizeStringList } from './normalize'
-import type { ReviewAction, TodoItem, TodoTrail } from './types'
+import { nextSubtaskId } from './subtask'
+import type { ReviewAction, TodoItem, TodoSubtask, TodoTrail } from './types'
 
 /**
  * 完成态的硬不变式：`(doneAt !== null) <=> (status === 'done')`。
@@ -199,6 +200,85 @@ export function pad2(value: number): string {
   return value < 10 ? `0${value}` : String(value)
 }
 
+// ── 子任务 ────────────────────────────────────────────────────────────────
+//
+// 一条待办内部的步骤清单。三条不能破的（2026-12-09 老板定，见 `types.TodoSubtask`）：
+//   1. 只做一层，子项不带自己的字段；
+//   2. 子项全勾**不自动关条**；
+//   3. 每个动作都记 trail —— 不然"谁什么时候勾的"查不到，跟流水纪律对不上。
+
+/**
+ * 加一项子任务。
+ *
+ * `by` 记「谁挂的」：桌面端留空（`recordTrail` 会补「桌面端」），
+ * AI 侧传「软件 / 模型」。同一份数据里挂着的子项来自人或 AI，事后要能看出来。
+ *
+ * 返回 false = 空文本，什么都没加（不记流水，免得留一条看不懂的痕）。
+ */
+export function addSubtask(item: TodoItem, text: string, by = ''): boolean {
+  const body = text.trim()
+  if (body.length === 0) return false
+  const now = new Date().toISOString()
+  const sub: TodoSubtask = {
+    id: nextSubtaskId(),
+    text: body,
+    done: false,
+    doneAt: null,
+    by: by || '桌面端',
+    at: now,
+  }
+  item.subtasks = [...item.subtasks, sub]
+  recordTrail(item, 'edit', `加了一项子任务「${body}」`, by)
+  return true
+}
+
+/**
+ * 勾上 / 取消一项子任务。
+ *
+ * **只动子项，绝不动父项的 `status`** —— 子项全勾不等于这件事办完了。
+ * 这条不是洁癖：`status` 记的是协作关系（2026-11-06 重定），
+ * 自动关条会把老板还没验收的活直接关掉，而且关掉的记录没法还原成"完成前是哪个状态"。
+ */
+export function setSubtaskDone(item: TodoItem, subId: string, done: boolean, by = ''): boolean {
+  const index = item.subtasks.findIndex((s) => s.id === subId)
+  if (index < 0) return false
+  const current = item.subtasks[index]
+  if (current === undefined || current.done === done) return false
+
+  const next = [...item.subtasks]
+  next[index] = { ...current, done, doneAt: done ? new Date().toISOString() : null }
+  item.subtasks = next
+  recordTrail(
+    item,
+    'edit',
+    done ? `勾掉子任务「${current.text}」` : `取消勾选子任务「${current.text}」`,
+    by,
+  )
+  return true
+}
+
+/** 移出一项子任务。软删在这里没意义（子项不是独立实体），直接从清单里摘掉，但留一笔流水 */
+export function removeSubtask(item: TodoItem, subId: string, by = ''): boolean {
+  const target = item.subtasks.find((s) => s.id === subId)
+  if (target === undefined) return false
+  item.subtasks = item.subtasks.filter((s) => s.id !== subId)
+  recordTrail(item, 'edit', `移出子任务「${target.text}」`, by)
+  return true
+}
+
+/** 建条时批量挂子项：同一批共用一个时间戳，流水只记一条汇总 */
+function buildSubtasks(texts: readonly string[] | undefined, by: string): TodoSubtask[] {
+  if (texts === undefined || texts.length === 0) return []
+  const now = new Date().toISOString()
+  const out: TodoSubtask[] = []
+  for (const text of texts) {
+    const body = text.trim()
+    if (body.length === 0) continue
+    out.push({ id: nextSubtaskId(), text: body, done: false, doneAt: null, by: by || '桌面端', at: now })
+  }
+  return out
+}
+
 // ── 新建 ──────────────────────────────────────────────────────────────────
 
 /** 新 id：`i<base36 时间戳>-<6 位随机>`（域前缀映射不到时兜底用它） */
@@ -295,6 +375,11 @@ export function createItem(input: {
   files?: string[]
   /** 关联待办 id */
   relates?: string[]
+  /**
+   * 建条时一起挂上的子任务（纯文本，一行一项）。
+   * AI 侧 `--sub` 与文案交付走同一个口子 —— 事先想好的步骤不必分两次写。
+   */
+  subtasks?: string[]
 }, existing: readonly TodoItem[] = []): TodoItem {
   const now = new Date().toISOString()
   // 先把域归一化，再拿它算编号 —— 存进去的域和算号用的域必须是同一个值
@@ -315,11 +400,15 @@ export function createItem(input: {
     reviews: [],
     trail: [],
     origin: { from: '', why: '' },
+    subtasks: buildSubtasks(input.subtasks, ''),
     relates: normalizeStringList(input.relates),
     files: normalizeStringList(input.files),
     source: '',
     link: (input.link ?? '').trim(),
   }
   recordTrail(item, 'create', '建了这条', '')
+  if (item.subtasks.length > 0) {
+    recordTrail(item, 'edit', `建条时带了 ${item.subtasks.length} 项子任务`, '')
+  }
   return item
 }

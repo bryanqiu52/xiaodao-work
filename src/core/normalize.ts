@@ -23,6 +23,7 @@ import type {
   TodoReview,
   TodoTrail,
 } from './types'
+import { normalizeSubtasks } from './subtask'
 
 export function normalizeDomain(value: unknown): Domain {
   const text = typeof value === 'string' ? value.trim().toLowerCase() : ''
@@ -170,6 +171,8 @@ export function normalizeItem(raw: unknown): TodoItem | null {
     reviews: normalizeReviews(item.reviews),
     trail: normalizeTrail(item.trail),
     origin: normalizeOrigin(item.origin),
+    // 缺字段补空数组（老数据、AI 只写了标题的条目）；有内容的逐项收敛，空文本丢弃
+    subtasks: normalizeSubtasks(item.subtasks),
     relates: normalizeStringList(item.relates),
     files: normalizeStringList(item.files),
     source: normalizeSource(typeof item.source === 'string' ? item.source : ''),

@@ -250,19 +250,23 @@ export function matchesShortId(id: string, needle: string): boolean {
 }
 
 /**
- * 搜索关键词命中**编号 / 标题 / 正文**（本地、不区分大小写）。
+ * 搜索关键词命中**编号 / 标题 / 正文 / 子任务**（本地、不区分大小写）。
  *
  * 编号放进搜索是硬需求：用法是**从别处拿到编号，回来在面板上找那条**。
  * - 编号整体匹配：`imp-037` 能搜到，`037` 也能（子串）；
  * - 长 id 的截断形态也能搜（`matchesShortId`）；
  * - 空关键词一律全收。
+ *
+ * 子任务文本也吃关键词：卡片上子项默认折叠，搜不到就等于那些步骤凭空消失了 ——
+ * 搜索的目的是把人找过来，不是"在当前这批里再筛一遍"。
  */
 export function matchesKeyword(item: TodoItem, keyword: string): boolean {
   if (keyword === '') return true
   const needle = keyword.toLowerCase()
   if (item.id.toLowerCase().includes(needle)) return true
   if (matchesShortId(item.id, needle)) return true
-  return item.title.toLowerCase().includes(needle) || item.detail.toLowerCase().includes(needle)
+  if (item.title.toLowerCase().includes(needle) || item.detail.toLowerCase().includes(needle)) return true
+  return item.subtasks.some((sub) => sub.text.toLowerCase().includes(needle))
 }
 
 export function matchesDomain(item: TodoItem, domain: FilterValue): boolean {

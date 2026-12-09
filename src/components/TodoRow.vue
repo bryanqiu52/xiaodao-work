@@ -11,6 +11,7 @@ import ContextBlock from './ContextBlock.vue'
 import StatusBar from './StatusBar.vue'
 import DetailText from './DetailText.vue'
 import RemoveConfirm from './RemoveConfirm.vue'
+import SubtaskList from './SubtaskList.vue'
 import { briefOf, artifactPaths } from '../core/brief'
 import { normalizeSort, PRIORITY_LABELS, STATUS_LABELS } from '../core/constants'
 import { useDomains } from '../composables/useDomains'
@@ -18,7 +19,7 @@ import { configStore } from '../stores/config'
 
 const { label: domainName } = useDomains()
 import { formatStamp, isDueToday, isOverdue, lastTouchedAt } from '../core/view'
-import type { Status, TodoItem } from '../core/types'
+import type { Status, TodoItem, TodoSubtask } from '../core/types'
 
 const props = defineProps<{
   item: TodoItem
@@ -41,6 +42,9 @@ const emit = defineEmits<{
   (e: 'status', next: Status): void
   (e: 'note', text: string): void
   (e: 'result', text: string): void
+  (e: 'subToggle', sub: TodoSubtask): void
+  (e: 'subAdd', text: string): void
+  (e: 'subRemove', sub: TodoSubtask): void
 }>()
 
 const confirming = ref(false)
@@ -153,6 +157,16 @@ const recentAt = computed(() =>
       </span>
       <span v-if="recentAt.length > 0" class="recent-at">最近 {{ recentAt }}</span>
     </div>
+
+    <!-- 子任务放在事实行之后、脉络之前：
+         往前挪会把「正文 + 权重/最近」这对挨着的挤开，往后挪又会跟脉络抢位置 ——
+         两项都是折叠行，上下相邻才读得顺（下一步清单 → 历史） -->
+    <SubtaskList
+      :item="props.item"
+      @toggle="emit('subToggle', $event)"
+      @add="emit('subAdd', $event)"
+      @remove="emit('subRemove', $event)"
+    />
 
     <ContextBlock
       :item="props.item"

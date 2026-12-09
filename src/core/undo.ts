@@ -23,8 +23,10 @@ export const UNDO_LIMIT = 20
 /**
  * 深一层拷贝。改草稿不能动到内存里那份 —— 写入失败时 UI 必须纹丝不动。
  *
- * 五个引用字段得逐个复制：`{...it}` 只做浅拷贝，`trail` / `files` 这些
+ * 六个引用字段得逐个复制：`{...it}` 只做浅拷贝，`trail` / `files` 这些
  * 还是指向同一个数组，改一处两边一起变（撤销栈里那快照就废了）。
+ * `subtasks` 同理 —— 而且里面每个子项也得复制，勾一下是新建对象替换进去的，
+ * 但归一化之后的老数据说不定哪天原地改，不留缝就行。
  */
 export function cloneItems(items: readonly TodoItem[]): TodoItem[] {
   return items.map((it) => ({
@@ -32,6 +34,7 @@ export function cloneItems(items: readonly TodoItem[]): TodoItem[] {
     origin: { ...it.origin },
     reviews: [...it.reviews],
     trail: [...it.trail],
+    subtasks: it.subtasks.map((sub) => ({ ...sub })),
     relates: [...it.relates],
     files: [...it.files],
   }))

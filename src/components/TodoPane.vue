@@ -18,7 +18,17 @@ import TransferForm from './TransferForm.vue'
 import FilterSheet from './FilterSheet.vue'
 import { snoozeItem, SNOOZE_HOURS } from '../composables/useReminder'
 import { applyPatch } from '../core/patch'
-import { createItem, markDeleted, markDone, recordReview, recordTransfer, restoreItem } from '../core/rules'
+import {
+  addSubtask,
+  createItem,
+  markDeleted,
+  markDone,
+  recordReview,
+  recordTransfer,
+  removeSubtask,
+  restoreItem,
+  setSubtaskDone,
+} from '../core/rules'
 import { draftToInput, draftToPatch, emptyDraft, type DraftFields } from '../core/draft'
 import {
   FLASH_MS,
@@ -42,7 +52,7 @@ import {
   matchesStatus,
   visibleItems,
 } from '../core/view'
-import type { ReviewAction, SortMode, Status, TodoItem } from '../core/types'
+import type { ReviewAction, SortMode, Status, TodoItem, TodoSubtask } from '../core/types'
 import { commit, loadTodos, todoStore, undo, undoState } from '../stores/todo'
 import { configStore, saveConfig } from '../stores/config'
 
@@ -323,8 +333,36 @@ async function addNote(item: TodoItem, text: string): Promise<void> {
   }, '已记一笔')
 }
 
-async function saveEdit(item: TodoItem, d: DraftFields): Promise<void> {
+/**
+ * 子任务三件套：加一项 / 勾一项 / 移出一项。
+ *
+ * **一律走 `run()`**（也就是 `commit()`）：整份重写 + 指纹比对，
+ * 小刀那边刚写进来的子项不会被这里覆盖掉；失败时 UI 不动，刷新成盘上的样子。
+ * `run()` 的第二个参数会同时变成撤销按钮上那句话 —— "加了子任务"这种不带内容的说法
+ * 更合适：子项文本长短不一，塞进去会把按钮撑爆。
+ */
+async function onSubAdd(item: TodoItem, text: string): Promise<void> {
   await run((draft) => {
+    const it = draft.find((i) => i.id === item.id)
+    if (it) addSubtask(it, text)
+  }, '加了子任务')
+}
+
+async function onSubToggle(item: TodoItem, sub: TodoSubtask): Promise<void> {
+  await run((draft) => {
+    const it = draft.find((i) => i.id === item.id)
+    if (it) setSubtaskDone(it, sub.id, !sub.done)
+  }, sub.done ? '取消勾选' : '勾掉一项')
+}
+
+async function onSubRemove(item: TodoItem, sub: TodoSubtask): Promise<void> {
+  await run((draft) => {
+    const it = draft.find((i) => i.id === item.id)
+    if (it) removeSubtask(it, sub.id)
+  }, '移出子任务')
+}
+
+async function saveEdit(item: TodoItem, d: DraftFields): Promise<void> {  await run((draft) => {
     const it = draft.find((i) => i.id === item.id)
     if (it) applyPatch(it, draftToPatch(d))
   }, '已保存')
@@ -548,6 +586,9 @@ onBeforeUnmount(() => {
               @note="addNote(it, $event)"
               @transfer="transferringId = transferringId === it.id ? null : it.id"
               @result="showFlash($event)"
+              @sub-toggle="onSubToggle(it, $event)"
+              @sub-add="onSubAdd(it, $event)"
+              @sub-remove="onSubRemove(it, $event)"
             />
           </div>
         </template>
@@ -648,6 +689,9 @@ onBeforeUnmount(() => {
               @note="addNote(it, $event)"
               @transfer="transferringId = transferringId === it.id ? null : it.id"
               @result="showFlash($event)"
+              @sub-toggle="onSubToggle(it, $event)"
+              @sub-add="onSubAdd(it, $event)"
+              @sub-remove="onSubRemove(it, $event)"
             />
             <TransferForm
               v-if="transferringId === it.id"

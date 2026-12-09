@@ -49,6 +49,32 @@ export interface TodoOrigin {
   why: string
 }
 
+/**
+ * 子任务：一条待办内部的步骤清单（2026-12-09 加）。
+ *
+ * **定位是「清单行」，不是缩水版待办** —— 只有一行字、一个复选框、谁挂的、挂上的时间。
+ * 刻意不带期限 / 权重 / 归属 / 状态，也**只做一层**。理由有三条，改之前先看：
+ * 1. 卡片的窗口只有 450px 宽，缩进超过两级就挤死了；
+ * 2. `待办.json` 是三方共写（桌面端 / AI 脚本 / 插件）的契约，子项一旦有自己的字段，
+ *    每一方都要跟着实现一套状态机，漏一处就静默丢数据；
+ * 3. 待办的定位是「索引 + 交接凭据」，长成项目管理系统就跑偏了。
+ *
+ * **硬规矩：子项全勾 ≠ 待办完成。**`status` 记的是协作关系、不是进度
+ * （2026-11-06 老板重定），自动关条会让老板还没验收的活被机器关掉。
+ */
+export interface TodoSubtask {
+  /** 子项 id：只求**在本条待办里唯一**，不进 `<域前缀>-<序号>` 那套编号体系 */
+  id: string
+  text: string
+  done: boolean
+  /** 勾上的时间；取消勾选就清空 */
+  doneAt: string | null
+  /** 谁挂的：桌面端写「桌面端」，AI 侧写「软件 / 模型」 */
+  by: string
+  /** 挂上的时间 */
+  at: string
+}
+
 export interface TodoItem {
   /**
    * 主键：默认语义编号 `<域前缀>-<3位序号>`（如 `cl-001`，与 AI 侧同一套规则）；
@@ -78,6 +104,8 @@ export interface TodoItem {
   reviews: TodoReview[]
   trail: TodoTrail[]
   origin: TodoOrigin
+  /** 子任务清单：一层、可勾选。语义与硬规矩见 `TodoSubtask` 的说明 */
+  subtasks: TodoSubtask[]
   relates: string[]
   files: string[]
   source: string
