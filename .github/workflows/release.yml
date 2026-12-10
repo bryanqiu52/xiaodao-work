@@ -48,6 +48,25 @@ jobs:
         shell: pwsh
         run: ./.github/scripts/prefetch-tauri-tools.ps1
 
+      # releaseBody 不只写 Release 正文 —— tauri-action 会把它塞进 latest.json 的 notes，
+      # 也就是应用内「有新版本」那一段说明。所以必须**打包前**就拿到真说明：
+      # 以前是打完再用 gh release edit 覆盖正文，结果应用里一直显示占位的那句
+      # 「⚠️ 这份说明还没写」（1.4.0 / 1.5.0 都中过）。
+      - name: 读发版说明（releaseBody 与 latest.json 的 notes 都靠它）
+        id: notes
+        shell: bash
+        run: |
+          file="docs/releases/${RELEASE_TAG}.md"
+          if [ -f "$file" ]; then
+            {
+              echo 'body<<__RELEASE_NOTES_EOF__'
+              cat "$file"
+              echo '__RELEASE_NOTES_EOF__'
+            } >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning title=缺 Release 说明::$file 不存在，本次更新提示只能是占位文案"
+          fi
+
       - name: 构建并建 Release（草稿）
         uses: tauri-apps/tauri-action@v0
         env:
@@ -60,17 +79,14 @@ jobs:
         with:
           tagName: ${{ env.RELEASE_TAG }}
           releaseName: 小刀工作台 ${{ env.RELEASE_TAG }}
-          releaseBody: |
-            ⚠️ 这份说明还没写。
-
-            请把 `docs/releases/${{ env.RELEASE_TAG }}.md` 的内容粘进来（流程见 RELEASE.md）。
+          # 真说明在就用真说明；文件缺了才退回占位（同时上面会打 warning）
+          releaseBody: ${{ steps.notes.outputs.body || '⚠️ 这份说明还没写。' }}
           # 草稿：发布前你自己看一眼，点 Publish 才对外可见
           releaseDraft: true
           prerelease: false
 
-      # 用仓库里那份 release 说明覆盖上面的占位正文。
-      # **文件名必须和 tag 一致**（tag `v1.2.0` → `docs/releases/v1.2.0.md`），
-      # 这条规矩在 RELEASE.md 里，也是这里能自动带货的原因。
+      # 兜底：正文上面已经用文件生成好了，这一步只防「releaseBody 手滑写错/被回退」。
+      # 注意它**改不动** latest.json 里的 notes（那是在打包那步就写死的）。
       - name: 用 docs/releases 里的说明覆盖 Release 正文
         shell: bash
         env:

@@ -53,12 +53,22 @@ npm run tauri signer generate -- -w "$env:USERPROFILE\.tauri\xiaodao-work.key" -
 
 ```powershell
 $env:TAURI_SIGNING_PRIVATE_KEY = (Get-Content "$env:USERPROFILE\.tauri\xiaodao-work.key" -Raw).Trim()
-$env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = ""   # 密钥无密码；这行不能省，省了 CLI 会弹交互提示把命令卡住
 npm run tauri:build
 ```
 
-（这两个变量**只在当前这个终端窗口有效**，重开终端要再设一遍。
-第一行读的是私钥文件的**内容** —— 给它文件路径不认，构建会报 `no private key`。）
+（`TAURI_SIGNING_PRIVATE_KEY_PASSWORD` **别设**：密钥本来就没密码，而在 PowerShell 里
+`$env:XXX = ""` 等于**删掉**这个变量，CLI 于是以为没给密码、卡在
+`Decrypting updater signing key, expect a prompt for password` 那行等输入（2026-12-09 实测卡了 7 分钟）。
+这条命令是后台跑的，没人能敲密码。真需要补签就单签一刀：
+
+```powershell
+npx tauri signer sign -f "$env:USERPROFILE\.tauri\xiaodao-work.key" --password= --app-version 1.5.0 `
+  "src-tauri\target\release\bundle\nsis\xiaodao_work_1.5.0_x64-setup.exe"
+```
+
+`--password=`（等号形式）才传得进空值；`-p ''` 会被 PowerShell 吞掉，`-p` 单独给会报缺参数。）
+
+（第一行读的是私钥文件的**内容** —— 给它文件路径不认，构建会报 `no private key`。）
 
 ### 3. GitHub Secrets
 
@@ -115,6 +125,12 @@ CI 靠这条给安装包签名 —— 少了它，构建会失败（这是故意
 开头一句话概括这一版的重点，然后分组列变化，最后写"升级要注意什么"（如果有）。
 
 CI 会拿这个文件当 GitHub Release 的正文 —— **不用在网页上手打**。
+
+**它同时也是应用内「有新版本」那段说明的来源。** `latest.json` 里的 `notes` 由
+`tauri-action` 的 `releaseBody` 抄过去，所以流水线现在是**打包前**先读这个文件、
+再交给 `releaseBody`（2026-12-10 改的）。以前是打完再用 `gh release edit --notes-file` 覆盖正文，
+结果页面正文对了、`notes` 还是占位那句「⚠️ 这份说明还没写」——1.4.0 和 1.5.0 都中过，
+用户点检查更新看到的就是那句。**别把读文件那步挪到打包后面。**
 
 ### 第 3 步的另一半：更新检查读的 `latest.json`
 
